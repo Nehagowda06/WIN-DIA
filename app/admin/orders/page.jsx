@@ -81,7 +81,7 @@ function generateShippingLabel(order) {
 <!DOCTYPE html>
 <html>
 <head>
-  <title>Packing Slip - ${orderNumber}</title>
+  <title>Packing Slip - ${esc(orderNumber)}</title>
   <meta charset="UTF-8">
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -286,11 +286,11 @@ function generateShippingLabel(order) {
   <div class="info-section">
     <div class="info-row">
       <span class="info-label">Order #</span>
-      <span class="info-value">: ${orderNumber}</span>
+      <span class="info-value">: ${esc(orderNumber)}</span>
     </div>
     <div class="info-row">
       <span class="info-label">Order Date</span>
-      <span class="info-value">: ${orderDate}</span>
+      <span class="info-value">: ${esc(orderDate)}</span>
     </div>
   </div>
 
@@ -299,10 +299,10 @@ function generateShippingLabel(order) {
   <!-- Ship To -->
   <div class="ship-to-title">SHIP TO:</div>
   <div class="address-block">
-    ${addr.full_name || addr.name || 'Customer Name'}<br>
-    ${addr.address_line1 || addr.street || 'Address Line 1'}<br>
-    ${addr.address_line2 ? addr.address_line2 + '<br>' : ''}${addr.city || 'City'}, ${addr.state || 'State'} - ${addr.pincode || 'PIN'}<br>
-    Phone: +91 ${addr.phone || '00000 00000'}
+    ${esc(addr.full_name || addr.name || 'Customer Name')}<br>
+    ${esc(addr.address_line1 || addr.street || 'Address Line 1')}<br>
+    ${addr.address_line2 ? esc(addr.address_line2) + '<br>' : ''}${esc(addr.city || 'City')}, ${esc(addr.state || 'State')} - ${esc(addr.pincode || 'PIN')}<br>
+    Phone: +91 ${esc(addr.phone || '00000 00000')}
   </div>
 
   <div class="divider"></div>
@@ -323,9 +323,9 @@ function generateShippingLabel(order) {
         const displayName = flavor ? `${productName} - ${flavor}` : productName;
         return `
         <tr>
-          <td>${displayName}</td>
-          <td class="qty-col">${item.qty || item.quantity || 1}</td>
-          <td class="price-col">₹${((item.price || 0) * (item.qty || item.quantity || 1)).toFixed(0)}</td>
+          <td>${esc(displayName)}</td>
+          <td class="qty-col">${esc(item.qty || item.quantity || 1)}</td>
+          <td class="price-col">₹${esc(((item.price || 0) * (item.qty || item.quantity || 1)).toFixed(0))}</td>
         </tr>
       `}).join('')}
     </tbody>
@@ -335,20 +335,20 @@ function generateShippingLabel(order) {
   <div class="summary">
     <div class="summary-row">
       <span>Items</span>
-      <span>${totalItems}</span>
+      <span>${esc(totalItems)}</span>
     </div>
     <div class="summary-row">
       <span>Subtotal</span>
-      <span>₹${subtotal.toFixed(0)}</span>
+      <span>₹${esc(subtotal.toFixed(0))}</span>
     </div>
     <div class="summary-row">
       <span>Shipping</span>
-      <span>₹${shipping.toFixed(0)}</span>
+      <span>₹${esc(shipping.toFixed(0))}</span>
     </div>
     ${discount > 0 ? `
     <div class="summary-row">
       <span>Discount</span>
-      <span>- ₹${discount.toFixed(0)}</span>
+      <span>- ₹${esc(discount.toFixed(0))}</span>
     </div>
     ` : ''}
   </div>
@@ -357,7 +357,7 @@ function generateShippingLabel(order) {
   <div class="total-section">
     <div class="total-row">
       <span>TOTAL</span>
-      <span>₹${total.toFixed(0)}</span>
+      <span>₹${esc(total.toFixed(0))}</span>
     </div>
   </div>
 
