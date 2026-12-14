@@ -13,6 +13,7 @@ import toast from "react-hot-toast";
 import { saveShippingAddress, savePaymentMethod, clearCart, clearBuyNowItem, setPromoApplied, setPromoCode, getCartItemKey } from "@/src/frontend/redux/slices/cartSlice";
 import { comboSummary } from "@/src/frontend/lib/comboFlavors";
 import { calculateOrderBundlePricing } from "@/src/frontend/lib/pricing";
+import { trackAddPaymentInfo } from "@/src/frontend/lib/tracking/events";
 import { useAuth } from "@/src/frontend/hooks/useAuth";
 import { validateAddress } from "@/src/frontend/lib/validation";
 import styles from "./CheckoutPage.module.css";
@@ -403,6 +404,10 @@ export default function CheckoutPage() {
 
       const loaded = await loadRazorpay();
       if (!loaded) { toast.error("Could not load payment gateway"); setPlacing(false); return; }
+
+      // Online payment step reached: the order exists and the Razorpay form is
+      // about to open. COD has no payment info, so it never reaches this line.
+      trackAddPaymentInfo(checkoutItems, total);
 
       const rzp = new window.Razorpay({
         key: data.razorpay.keyId,
