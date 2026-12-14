@@ -31,6 +31,75 @@ const EMPTY_PRODUCT = {
 const slugify = (value) =>
   String(value).toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 
+// Shared validation + coercion for the Add/Edit product form.
+// Returns { error } for bad input, or { payload } ready to POST/PATCH.
+function buildProductPayload(form) {
+  const name = form.name.trim();
+  const slug = String(form.slug || "").trim();
+  const price = form.price === "" ? NaN : Number(form.price);
+  const stock = form.count_in_stock === "" ? NaN : Number(form.count_in_stock);
+
+  if (!name) return { error: "Name is required" };
+  if (!slug) return { error: "Slug is required — it auto-generates from the name" };
+  if (!Number.isFinite(price) || price <= 0) return { error: "Price must be greater than 0" };
+  if (!Number.isFinite(stock) || stock < 0) return { error: "Stock quantity cannot be negative" };
+
+  // Optional numerics: empty → null (never ""), otherwise valid non-negative numbers
+  const optionalNumber = (value) =>
+    value === "" || value === null || value === undefined ? null : Number(value);
+
+  const originalPrice = optionalNumber(form.original_price);
+  if (form.original_price !== "" && (!Number.isFinite(originalPrice) || originalPrice < 0)) {
+    return { error: "Original price must be a non-negative number" };
+  }
+  const giValue = optionalNumber(form.gi_value);
+  if (form.gi_value !== "" && (!Number.isFinite(giValue) || giValue < 0)) {
+    return { error: "GI value must be a non-negative number" };
+  }
+
+  const { slugEdited, ...rest } = form;
+  return {
+    payload: {
+      ...rest,
+      name,
+      slug,
+      price,
+      count_in_stock: stock,
+      original_price: originalPrice,
+      gi_value: giValue,
+      category_id: form.category_id || null,
+    },
+  };
+}
+
+// Converts a product from the API into the string-based shape ProductForm expects.
+function productToForm(product) {
+  const toInput = (value) =>
+    value === null || value === undefined ? "" : String(value);
+  return {
+    name: product.name || "",
+    // Legacy rows may have a NULL slug (the old form never sent one) — pre-fill it
+    // so editing other fields isn't blocked; regenerate on name change only when empty.
+    slug: product.slug || slugify(product.name || ""),
+    slugEdited: Boolean(product.slug), // never clobber an existing curated slug
+    category_id: product.category_id || "",
+    price: toInput(product.price),
+    original_price: toInput(product.original_price),
+    image: product.image || "",
+    short_description: product.short_description || "",
+    description: product.description || "",
+    flavor: product.flavor || "",
+    count_in_stock: toInput(product.count_in_stock),
+    net_weight: product.net_weight || "",
+    sku: product.sku || "",
+    gi_value: toInput(product.gi_value),
+    is_low_gi: !!product.is_low_gi,
+    is_gluten_free: !!product.is_gluten_free,
+    is_vegan: !!product.is_vegan,
+    is_featured: !!product.is_featured,
+  };
+}
+
 // Field definitions for the "Add Product" form, driving both layout and state keys.
 const PRODUCT_FORM_FIELDS = [
   { key: "name", label: "Name", type: "text", required: true, span: 2 },
@@ -112,22 +181,62 @@ function useAdminProducts() {
 
   const updateProduct = useCallback(
     async (product, patch) => {
-      const res = await authFetch(`/api/admin/products/${product.id}`, {
-        method: "PATCH",
-        body: JSON.stringify(patch),
-      });
-      const data = await res.json();
-      if (!data.success) toast.error(data.error || "Could not update product");
-      else loadProducts();
+      // Optimistic update: apply immediately, keep the pre-request (server) state
+      // as the rollback target in case the save fails.
+      setProducts((prev) =>
+        prev.map((p) => (p.id === product.id ? { ...p, ...patch } : p))
+      );
+      try {
+        const res = await authFetch(`/api/admin/products/${product.id}`, {
+          method: "PATCH",
+          body: JSON.stringify(patch),
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data?.success) {
+          // Roll back to the previous server values on a failed save
+          setProducts((prev) => prev.map((p) => (p.id === product.id ? product : p)));
+          toast.error(data?.error || "Could not update product");
+          return false;
+        }
+        loadProducts();
+        return true;
+      } catch {
+        // Network failure — roll back and tell the user
+        setProducts((prev) => prev.map((p) => (p.id === product.id ? product : p)));
+        toast.error("Could not update product — check your connection");
+        return false;
+      }
     },
     [authFetch, loadProducts]
   );
 
-  return { products, loading, page, total: meta.total, totalPages: meta.totalPages, setPage, createProduct, updateProduct };
+  const deleteProduct = useCallback(
+    async (product) => {
+      try {
+        const res = await authFetch(`/api/admin/products/${product.id}`, {
+          method: "DELETE",
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data?.success) {
+          toast.error(data?.error || "Could not delete product");
+          return false;
+        }
+        toast.success("Product deleted");
+        loadProducts();
+        return true;
+      } catch {
+        toast.error("Could not delete product — check your connection");
+        return false;
+      }
+    },
+    [authFetch, loadProducts]
+  );
+
+  return { products, loading, page, total: meta.total, totalPages: meta.totalPages, setPage, createProduct, updateProduct, deleteProduct };
 }
 
-// ---- Add Product form ----
-function ProductForm({ form, onChange, onSubmit }) {
+// ---- Add/Edit Product form (reused by the Edit modal) ----
+function ProductForm({ form, onChange, onSubmit, submitLabel = "Save Product" }) {
   const setField = (key) => (e) => onChange({ ...form, [key]: e.target.value });
   const setCheckbox = (key) => (e) => onChange({ ...form, [key]: e.target.checked });
   const [categories, setCategories] = useState([]);
@@ -220,15 +329,50 @@ function ProductForm({ form, onChange, onSubmit }) {
         </label>
       </div>
       <button className={styles.button} style={{ marginTop: 14 }} type="submit">
-        Save Product
+        {submitLabel}
       </button>
     </form>
   );
 }
 
 // ---- Products table row ----
-function ProductRow({ product, onUpdate }) {
+function ProductRow({ product, onUpdate, onEdit, onDelete }) {
   const isInactive = product.is_active === false;
+
+  // Controlled inputs so a failed save can roll the UI back to the real DB value.
+  const [price, setPrice] = useState(String(product.price ?? 0));
+  const [stock, setStock] = useState(String(product.count_in_stock ?? 0));
+
+  // Re-sync with server state (initial load, rollback after a failed save, reload)
+  useEffect(() => {
+    setPrice(String(product.price ?? 0));
+  }, [product.price]);
+  useEffect(() => {
+    setStock(String(product.count_in_stock ?? 0));
+  }, [product.count_in_stock]);
+
+  // Dirty check: skip the request entirely when nothing changed on blur.
+  const handlePriceBlur = () => {
+    const newValue = Number(price);
+    if (!Number.isFinite(newValue) || newValue <= 0) {
+      toast.error("Price must be greater than 0");
+      setPrice(String(product.price ?? 0)); // revert — no request sent
+      return;
+    }
+    if (newValue === Number(product.price)) return; // unchanged → zero requests
+    onUpdate(product, { price: newValue });
+  };
+
+  const handleStockBlur = () => {
+    const newValue = Number(stock);
+    if (!Number.isFinite(newValue) || newValue < 0) {
+      toast.error("Stock quantity cannot be negative");
+      setStock(String(product.count_in_stock ?? 0)); // revert — no request sent
+      return;
+    }
+    if (newValue === Number(product.count_in_stock)) return; // unchanged → zero requests
+    onUpdate(product, { count_in_stock: newValue });
+  };
 
   return (
     <tr>
@@ -241,13 +385,9 @@ function ProductRow({ product, onUpdate }) {
           style={{ width: 90 }}
           type="number"
           step="0.01"
-          defaultValue={product.price || 0}
-          onBlur={(e) => {
-            const newPrice = Number(e.target.value);
-            if (newPrice !== product.price && newPrice > 0) {
-              onUpdate(product, { price: newPrice });
-            }
-          }}
+          value={price}
+          onChange={(e) => setPrice(e.target.value)}
+          onBlur={handlePriceBlur}
         />
       </td>
       <td>
@@ -255,8 +395,9 @@ function ProductRow({ product, onUpdate }) {
           className={styles.input}
           style={{ width: 80 }}
           type="number"
-          defaultValue={product.count_in_stock || 0}
-          onBlur={(e) => onUpdate(product, { count_in_stock: Number(e.target.value) })}
+          value={stock}
+          onChange={(e) => setStock(e.target.value)}
+          onBlur={handleStockBlur}
         />
       </td>
       <td style={{ textAlign: "center" }}>
@@ -270,20 +411,36 @@ function ProductRow({ product, onUpdate }) {
         <span className={styles.status}>{isInactive ? "inactive" : "active"}</span>
       </td>
       <td>
-        <button
-          className={`${styles.button} ${styles.buttonSecondary}`}
-          style={{ fontSize: "13px", padding: "6px 12px", minHeight: "32px" }}
-          onClick={() => onUpdate(product, { is_active: isInactive })}
-        >
-          {isInactive ? "Activate" : "Deactivate"}
-        </button>
+        <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+          <button
+            className={`${styles.button} ${styles.buttonSecondary}`}
+            style={{ fontSize: "13px", padding: "6px 12px", minHeight: "32px" }}
+            onClick={() => onEdit(product)}
+          >
+            Edit
+          </button>
+          <button
+            className={`${styles.button} ${styles.buttonSecondary}`}
+            style={{ fontSize: "13px", padding: "6px 12px", minHeight: "32px" }}
+            onClick={() => onDelete(product)}
+          >
+            Delete
+          </button>
+          <button
+            className={`${styles.button} ${styles.buttonSecondary}`}
+            style={{ fontSize: "13px", padding: "6px 12px", minHeight: "32px" }}
+            onClick={() => onUpdate(product, { is_active: isInactive })}
+          >
+            {isInactive ? "Activate" : "Deactivate"}
+          </button>
+        </div>
       </td>
     </tr>
   );
 }
 
 // ---- Products table ----
-function ProductsTable({ products, loading, onUpdate }) {
+function ProductsTable({ products, loading, onUpdate, onEdit, onDelete }) {
   if (loading) return <div className={styles.empty}>Loading products...</div>;
 
   return (
@@ -303,7 +460,7 @@ function ProductsTable({ products, loading, onUpdate }) {
         </thead>
         <tbody>
           {products.map((product) => (
-            <ProductRow key={product.id} product={product} onUpdate={onUpdate} />
+            <ProductRow key={product.id} product={product} onUpdate={onUpdate} onEdit={onEdit} onDelete={onDelete} />
           ))}
           {!products.length && (
             <tr>
@@ -318,54 +475,46 @@ function ProductsTable({ products, loading, onUpdate }) {
 
 // ---- Page ----
 export default function AdminProductsPage() {
-  const { products, loading, page, total, totalPages, setPage, createProduct, updateProduct } = useAdminProducts();
+  const { products, loading, page, total, totalPages, setPage, createProduct, updateProduct, deleteProduct } = useAdminProducts();
   const [form, setForm] = useState(EMPTY_PRODUCT);
   const [showForm, setShowForm] = useState(false);
+  const [editing, setEditing] = useState(null); // product open in the Edit modal
+  const [editForm, setEditForm] = useState(EMPTY_PRODUCT);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    // ── Client-side validation + type coercion before sending ──
-    const name = form.name.trim();
-    const slug = String(form.slug || "").trim();
-    const price = form.price === "" ? NaN : Number(form.price);
-    const stock = form.count_in_stock === "" ? NaN : Number(form.count_in_stock);
-
-    if (!name) return toast.error("Name is required");
-    if (!slug) return toast.error("Slug is required — it auto-generates from the name");
-    if (!Number.isFinite(price) || price <= 0) return toast.error("Price must be greater than 0");
-    if (!Number.isFinite(stock) || stock < 0) return toast.error("Stock quantity cannot be negative");
-
-    // Optional numerics: empty → null (never ""), otherwise must be valid non-negative numbers
-    const optionalNumber = (value) =>
-      value === "" || value === null || value === undefined ? null : Number(value);
-
-    const originalPrice = optionalNumber(form.original_price);
-    if (form.original_price !== "" && (!Number.isFinite(originalPrice) || originalPrice < 0)) {
-      return toast.error("Original price must be a non-negative number");
-    }
-    const giValue = optionalNumber(form.gi_value);
-    if (form.gi_value !== "" && (!Number.isFinite(giValue) || giValue < 0)) {
-      return toast.error("GI value must be a non-negative number");
-    }
-
-    const { slugEdited, ...rest } = form;
-    const payload = {
-      ...rest,
-      name,
-      slug,
-      price,
-      count_in_stock: stock,
-      original_price: originalPrice,
-      gi_value: giValue,
-      category_id: form.category_id || null,
-    };
+    const { error, payload } = buildProductPayload(form);
+    if (error) return toast.error(error);
 
     const ok = await createProduct(payload);
     if (ok) {
       setForm(EMPTY_PRODUCT);
       setShowForm(false);
     }
+  };
+
+  const openEdit = (product) => {
+    setEditing(product);
+    setEditForm(productToForm(product));
+  };
+
+  const handleEditSubmit = async (e) => {
+    e.preventDefault();
+
+    const { error, payload } = buildProductPayload(editForm);
+    if (error) return toast.error(error);
+
+    const ok = await updateProduct(editing, payload);
+    if (ok) {
+      toast.success("Product updated");
+      setEditing(null);
+    }
+  };
+
+  const handleDelete = async (product) => {
+    if (!window.confirm(`Delete "${product.name}"? This cannot be undone.`)) return;
+    await deleteProduct(product);
   };
 
   return (
@@ -383,7 +532,13 @@ export default function AdminProductsPage() {
       {showForm && <ProductForm form={form} onChange={setForm} onSubmit={handleSubmit} />}
 
       <section className={styles.panel}>
-        <ProductsTable products={products} loading={loading} onUpdate={updateProduct} />
+        <ProductsTable
+          products={products}
+          loading={loading}
+          onUpdate={updateProduct}
+          onEdit={openEdit}
+          onDelete={handleDelete}
+        />
         <Pagination
           page={page}
           totalPages={totalPages}
@@ -393,6 +548,32 @@ export default function AdminProductsPage() {
           onPageChange={setPage}
         />
       </section>
+
+      {/* Edit modal — reuses the validated Add Product form fields */}
+      {editing && (
+        <div className={styles.modal} onClick={() => setEditing(null)}>
+          <div
+            className={styles.modalContent}
+            style={{ maxWidth: 760 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className={styles.modalHeader}>
+              <h2>Edit Product</h2>
+              <button className={styles.closeBtn} onClick={() => setEditing(null)}>
+                ✕
+              </button>
+            </div>
+            <div style={{ padding: 20, overflowY: "auto" }}>
+              <ProductForm
+                form={editForm}
+                onChange={setEditForm}
+                onSubmit={handleEditSubmit}
+                submitLabel="Save Changes"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }
