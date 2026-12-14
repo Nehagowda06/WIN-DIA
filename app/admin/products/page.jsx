@@ -8,6 +8,9 @@ import Pagination from "../Pagination";
 
 const EMPTY_PRODUCT = {
   name: "",
+  slug: "",
+  slugEdited: false, // once the admin manually edits the slug, stop auto-syncing it
+  category_id: "",
   price: "",
   original_price: "",
   image: "",
@@ -24,16 +27,21 @@ const EMPTY_PRODUCT = {
   is_featured: false,
 };
 
+// URL-safe slug: lowercase, alphanumeric runs collapsed to single hyphens
+const slugify = (value) =>
+  String(value).toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+
 // Field definitions for the "Add Product" form, driving both layout and state keys.
 const PRODUCT_FORM_FIELDS = [
   { key: "name", label: "Name", type: "text", required: true, span: 2 },
+  { key: "slug", label: "Slug", type: "text", required: true, span: 2, placeholder: "auto-generated-from-name" },
   { key: "sku", label: "Product Code", type: "text", placeholder: "e.g., WIN-ONION-50G" },
   { key: "flavor", label: "Flavor", type: "text", placeholder: "e.g., Onion" },
-  { key: "price", label: "Price (₹)", type: "number", step: "0.01", required: true },
-  { key: "original_price", label: "Original Price (₹)", type: "number", step: "0.01" },
-  { key: "count_in_stock", label: "Stock Quantity", type: "number", required: true },
+  { key: "price", label: "Price (₹)", type: "number", step: "0.01", min: "0.01", required: true },
+  { key: "original_price", label: "Original Price (₹)", type: "number", step: "0.01", min: "0" },
+  { key: "count_in_stock", label: "Stock Quantity", type: "number", min: "0", required: true },
   { key: "net_weight", label: "Net Weight", type: "text", placeholder: "e.g., 50g or 100g" },
-  { key: "gi_value", label: "GI Value", type: "number", placeholder: "e.g., 55" },
+  { key: "gi_value", label: "GI Value", type: "number", min: "0", placeholder: "e.g., 55" },
   { key: "image", label: "Image Path", type: "text", span: 2, placeholder: "/images/product-onion.jpg" },
   { key: "short_description", label: "Short Description", type: "text", span: 2, placeholder: "Brief product tagline" },
 ];
@@ -122,24 +130,68 @@ function useAdminProducts() {
 function ProductForm({ form, onChange, onSubmit }) {
   const setField = (key) => (e) => onChange({ ...form, [key]: e.target.value });
   const setCheckbox = (key) => (e) => onChange({ ...form, [key]: e.target.checked });
+  const [categories, setCategories] = useState([]);
+
+  // Categories for the dropdown (public endpoint, no auth needed)
+  useEffect(() => {
+    fetch("/api/categories")
+      .then((res) => res.json())
+      .then((data) => {
+        const items = data.data?.items || (Array.isArray(data.data) ? data.data : []);
+        setCategories(Array.isArray(items) ? items : []);
+      })
+      .catch(() => setCategories([]));
+  }, []);
+
+  // Slug auto-generates from the name until the admin edits it manually.
+  const handleNameChange = (e) => {
+    const name = e.target.value;
+    const slug = form.slugEdited ? form.slug : slugify(name);
+    onChange({ ...form, name, slug });
+  };
+  const handleSlugChange = (e) => {
+    onChange({ ...form, slug: e.target.value, slugEdited: true });
+  };
 
   return (
     <form className={`${styles.panel} ${styles.form}`} onSubmit={onSubmit}>
       <div className={styles.formGrid}>
-        {PRODUCT_FORM_FIELDS.map(({ key, label, type, required, span, placeholder, step }) => (
+        {PRODUCT_FORM_FIELDS.map(({ key, label, type, required, span, placeholder, step, min }) => (
           <label key={key} className={`${styles.field} ${span ? styles[`span${span}`] : ""}`}>
             {label}
             <input
               className={styles.input}
               type={type}
               step={step}
+              min={min}
               value={form[key]}
-              onChange={setField(key)}
+              onChange={
+                key === "name" ? handleNameChange :
+                key === "slug" ? handleSlugChange :
+                setField(key)
+              }
               required={required}
               placeholder={placeholder}
             />
           </label>
         ))}
+
+        {/* Category dropdown — options loaded from /api/categories */}
+        <label className={styles.field}>
+          Category
+          <select
+            className={styles.input}
+            value={form.category_id}
+            onChange={setField("category_id")}
+          >
+            <option value="">No category</option>
+            {categories.map((category) => (
+              <option key={category.id} value={category.id}>
+                {category.name}
+              </option>
+            ))}
+          </select>
+        </label>
         
         {/* Checkboxes for product attributes */}
         <div className={styles.span4} style={{ display: "flex", gap: "20px", alignItems: "center", padding: "10px 0" }}>
@@ -272,7 +324,44 @@ export default function AdminProductsPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    const ok = await createProduct(form);
+
+    // ── Client-side validation + type coercion before sending ──
+    const name = form.name.trim();
+    const slug = String(form.slug || "").trim();
+    const price = form.price === "" ? NaN : Number(form.price);
+    const stock = form.count_in_stock === "" ? NaN : Number(form.count_in_stock);
+
+    if (!name) return toast.error("Name is required");
+    if (!slug) return toast.error("Slug is required — it auto-generates from the name");
+    if (!Number.isFinite(price) || price <= 0) return toast.error("Price must be greater than 0");
+    if (!Number.isFinite(stock) || stock < 0) return toast.error("Stock quantity cannot be negative");
+
+    // Optional numerics: empty → null (never ""), otherwise must be valid non-negative numbers
+    const optionalNumber = (value) =>
+      value === "" || value === null || value === undefined ? null : Number(value);
+
+    const originalPrice = optionalNumber(form.original_price);
+    if (form.original_price !== "" && (!Number.isFinite(originalPrice) || originalPrice < 0)) {
+      return toast.error("Original price must be a non-negative number");
+    }
+    const giValue = optionalNumber(form.gi_value);
+    if (form.gi_value !== "" && (!Number.isFinite(giValue) || giValue < 0)) {
+      return toast.error("GI value must be a non-negative number");
+    }
+
+    const { slugEdited, ...rest } = form;
+    const payload = {
+      ...rest,
+      name,
+      slug,
+      price,
+      count_in_stock: stock,
+      original_price: originalPrice,
+      gi_value: giValue,
+      category_id: form.category_id || null,
+    };
+
+    const ok = await createProduct(payload);
     if (ok) {
       setForm(EMPTY_PRODUCT);
       setShowForm(false);
