@@ -211,10 +211,8 @@ export default function AdminCouponsPage() {
     authFetch("/api/admin/coupons")
       .then((res) => res.json())
       .then((data) => {
-        console.log('[DEBUG] Coupons API response:', data);
         if (data.success && data.coupons) {
           setCoupons(data.coupons);
-          console.log('[DEBUG] Coupons loaded:', data.coupons.length);
         } else {
           toast.error(data.error || "Could not load coupons");
         }
@@ -243,18 +241,14 @@ export default function AdminCouponsPage() {
       starts_at: form.starts_at || null,
       expires_at: form.expires_at || null,
     };
-    
-    console.log('[DEBUG] Creating coupon with payload:', payload);
-    
+
     try {
       const res = await authFetch("/api/admin/coupons", { 
         method: "POST", 
         body: JSON.stringify(payload) 
       });
       const data = await res.json();
-      
-      console.log('[DEBUG] Create coupon response:', data);
-      
+
       if (!data.success) {
         console.error('[ERROR] Create coupon failed:', data);
         toast.error(data.error || "Could not create coupon");

@@ -56,23 +56,13 @@ function generateShippingLabel(order) {
   
   // Get order items - REAL DATA
   const items = order.order_items || [];
-  console.log('[DEBUG] Packing slip - Order items:', items);
-  console.log('[DEBUG] Packing slip - Items count:', items.length);
-  
+
   const totalItems = items.reduce((sum, item) => sum + (item.qty || item.quantity || 1), 0);
   const subtotal = order.items_price || 0;
   const shipping = order.shipping_price || 0;
   const discount = order.discount_price || 0;
   const total = order.total_price || 0;
-  
-  console.log('[DEBUG] Packing slip - Pricing breakdown:', {
-    subtotal,
-    shipping,
-    discount,
-    total,
-    order_discount_price: order.discount_price
-  });
-  
+
   // Payment status
   const paymentStatus = order.payment_status === 'paid' ? 'PAID' : 
                         order.payment_method === 'cod' ? 'COD' : 'PENDING';
@@ -445,7 +435,6 @@ function OrderRow({ order, authFetch, onOrderUpdate }) {
       const data = await response.json();
       
       if (data.success && data.data) {
-        console.log('[DEBUG] Full order data:', data.data);
         generateShippingLabel(data.data);
       } else {
         toast.error("Could not load order details");
