@@ -31,7 +31,7 @@ export async function GET(request: Request) {
     return handleServiceResult(result);
   } catch (err: any) {
     return NextResponse.json(
-      createErrorResponse('INTERNAL_SERVER_ERROR', err.message || 'An unexpected error occurred'),
+      createErrorResponse('INTERNAL_SERVER_ERROR', 'Internal server error'),
       { status: 500 }
     );
   }
@@ -52,7 +52,7 @@ export async function POST(request: Request) {
     return handleServiceResult(result, 201);
   } catch (err: any) {
     return NextResponse.json(
-      createErrorResponse('INTERNAL_SERVER_ERROR', err.message || 'An unexpected error occurred'),
+      createErrorResponse('INTERNAL_SERVER_ERROR', 'Internal server error'),
       { status: 500 }
     );
   }
@@ -82,7 +82,7 @@ export async function PUT(request: Request) {
     return handleServiceResult(result);
   } catch (err: any) {
     return NextResponse.json(
-      createErrorResponse('INTERNAL_SERVER_ERROR', err.message || 'An unexpected error occurred'),
+      createErrorResponse('INTERNAL_SERVER_ERROR', 'Internal server error'),
       { status: 500 }
     );
   }
@@ -112,7 +112,7 @@ export async function DELETE(request: Request) {
     return handleServiceResult(result);
   } catch (err: any) {
     return NextResponse.json(
-      createErrorResponse('INTERNAL_SERVER_ERROR', err.message || 'An unexpected error occurred'),
+      createErrorResponse('INTERNAL_SERVER_ERROR', 'Internal server error'),
       { status: 500 }
     );
   }

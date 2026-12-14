@@ -42,7 +42,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     });
   } catch (err: any) {
     return NextResponse.json(
-      createErrorResponse('INTERNAL_SERVER_ERROR', err.message || 'An unexpected error occurred'),
+      createErrorResponse('INTERNAL_SERVER_ERROR', 'Internal server error'),
       { status: 500 }
     );
   }

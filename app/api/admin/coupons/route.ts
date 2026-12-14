@@ -18,7 +18,7 @@ export async function POST(request: Request) {
     return handleServiceResult(result, 201);
   } catch (err: any) {
     return NextResponse.json(
-      createErrorResponse('INTERNAL_SERVER_ERROR', err.message || 'An unexpected error occurred'),
+      createErrorResponse('INTERNAL_SERVER_ERROR', 'Internal server error'),
       { status: 500 }
     );
   }
@@ -52,7 +52,7 @@ export async function GET(request: Request) {
   } catch (err: any) {
     console.error('[API /api/admin/coupons GET] Error:', err);
     return NextResponse.json(
-      createErrorResponse('INTERNAL_SERVER_ERROR', err.message || 'An unexpected error occurred'),
+      createErrorResponse('INTERNAL_SERVER_ERROR', 'Internal server error'),
       { status: 500 }
     );
   }
@@ -81,7 +81,7 @@ export async function PATCH(request: Request) {
     return handleServiceResult(result);
   } catch (err: any) {
     return NextResponse.json(
-      createErrorResponse('INTERNAL_SERVER_ERROR', err.message || 'An unexpected error occurred'),
+      createErrorResponse('INTERNAL_SERVER_ERROR', 'Internal server error'),
       { status: 500 }
     );
   }

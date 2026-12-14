@@ -89,14 +89,14 @@ function OrderRow({ order }) {
       <td>
         <span className={styles.status}>
           {order.payment_status === "paid" || order.payment_status === "cod_collected"
-            ? "Paid" 
-            : order.payment_status === "cod_pending" 
-            ? "Pending" 
-            : order.payment_status === "refund_initiated"
-            ? "Refunding"
-            : order.payment_status === "refunded"
-            ? "Refunded"
-            : order.payment_status || "Pending"}
+            ? "Paid"
+            : order.payment_status === "cod_pending"
+              ? "Pending"
+              : order.payment_status === "refund_initiated"
+                ? "Refunding"
+                : order.payment_status === "refunded"
+                  ? "Refunded"
+                  : order.payment_status || "Pending"}
         </span>
       </td>
       <td>
@@ -150,22 +150,35 @@ export default function AdminDashboardPage() {
     recentOrders: [],
   });
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
+    setError(null);
+
+    const fetchJson = (url) =>
+      authFetch(url).then(async (res) => {
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data?.success) {
+          throw new Error(data?.error || "Failed to load dashboard data");
+        }
+        return data;
+      });
+
     // Fetch dashboard stats
     Promise.all([
-      authFetch("/api/admin/orders").then(r => r.json()),
-      authFetch("/api/admin/products").then(r => r.json()),
-      authFetch("/api/admin/users").then(r => r.json()),
+      fetchJson("/api/admin/orders"),
+      fetchJson("/api/admin/products"),
+      fetchJson("/api/admin/users"),
     ])
-      .then(async ([ordersRes, productsRes, usersRes]) => {
+      .then(([ordersRes, productsRes, usersRes]) => {
         const orders = ordersRes.data?.items || ordersRes.orders || ordersRes.data || [];
         const products = productsRes.data?.items || productsRes.products || productsRes.data || [];
         const users = usersRes.data?.items || usersRes.users || usersRes.data || [];
 
         // Don't fetch tracking - just use database values
         // The tracking API was overwriting correct "delivered" status with wrong data
-        
+
         // Calculate stats with current database data
         const pendingStatuses = ["placed", "shipped", "out_for_delivery"];
         const pendingOrders = orders.filter(o => pendingStatuses.includes(o.order_status));
@@ -186,9 +199,10 @@ export default function AdminDashboardPage() {
       })
       .catch((err) => {
         console.error("Error loading dashboard stats:", err);
+        setError(err.message || "Failed to load dashboard data");
         setLoading(false);
       });
-  }, [authFetch]);
+  }, [authFetch, refreshKey]);
 
   if (loading) {
     return (
@@ -206,6 +220,39 @@ export default function AdminDashboardPage() {
           <p className={styles.muted}>Manage orders, products, and users.</p>
         </div>
       </div>
+
+      {error && (
+        <div
+          style={{
+            padding: "12px 16px",
+            marginBottom: "16px",
+            background: "#fee2e2",
+            color: "#991b1b",
+            borderRadius: "8px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "12px",
+          }}
+        >
+          <span>Failed to load dashboard metrics: {error}</span>
+          <button
+            onClick={() => setRefreshKey((k) => k + 1)}
+            style={{
+              background: "#991b1b",
+              color: "#fff",
+              border: "none",
+              borderRadius: "6px",
+              padding: "6px 14px",
+              cursor: "pointer",
+              fontWeight: 600,
+              flexShrink: 0,
+            }}
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       <StatsGrid stats={stats} />
       <RecentOrdersPanel orders={stats.recentOrders} />

@@ -34,7 +34,7 @@ export async function PATCH(
     return handleServiceResult(result);
   } catch (err: any) {
     return NextResponse.json(
-      createErrorResponse('INTERNAL_SERVER_ERROR', err.message || 'An unexpected error occurred'),
+      createErrorResponse('INTERNAL_SERVER_ERROR', 'Internal server error'),
       { status: 500 }
     );
   }
@@ -58,7 +58,7 @@ export async function DELETE(
     return handleServiceResult(result);
   } catch (err: any) {
     return NextResponse.json(
-      createErrorResponse('INTERNAL_SERVER_ERROR', err.message || 'An unexpected error occurred'),
+      createErrorResponse('INTERNAL_SERVER_ERROR', 'Internal server error'),
       { status: 500 }
     );
   }
