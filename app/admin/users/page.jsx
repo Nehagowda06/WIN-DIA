@@ -1,36 +1,50 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import { useAuth } from "@/src/frontend/hooks/useAuth";
 import styles from "../admin.module.css";
+import Pagination from "../Pagination";
+
+const PAGE_SIZE = 50;
 
 // ---- Data hook: encapsulates all user API calls (list) ----
 function useAdminUsers() {
   const { authFetch } = useAuth();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  const [meta, setMeta] = useState({ total: 0, totalPages: 1 });
+  const requestSeq = useRef(0);
 
   const loadUsers = useCallback(() => {
+    const reqId = ++requestSeq.current;
     setLoading(true);
-    authFetch("/api/admin/users")
+    authFetch(`/api/admin/users?page=${page}&limit=${PAGE_SIZE}`)
       .then((res) => res.json())
       .then((data) => {
+        if (reqId !== requestSeq.current) return; // stale response — ignore
         if (data.success) {
           const items = data.data?.items || data.users || (Array.isArray(data.data) ? data.data : data.data ? [data.data] : []);
           setUsers(Array.isArray(items) ? items : []);
+          setMeta({
+            total: data.data?.total ?? (Array.isArray(items) ? items.length : 0),
+            totalPages: data.data?.totalPages ?? 1,
+          });
         } else {
           toast.error(data.error || "Could not load users");
         }
       })
-      .finally(() => setLoading(false));
-  }, [authFetch]);
+      .finally(() => {
+        if (reqId === requestSeq.current) setLoading(false);
+      });
+  }, [authFetch, page]);
 
   useEffect(() => {
     loadUsers();
   }, [loadUsers]);
 
-  return { users, loading };
+  return { users, loading, page, total: meta.total, totalPages: meta.totalPages, setPage };
 }
 
 function formatJoinedDate(createdAt) {
@@ -100,7 +114,7 @@ function UsersTable({ users, loading }) {
 
 // ---- Page ----
 export default function AdminUsersPage() {
-  const { users, loading } = useAdminUsers();
+  const { users, loading, page, total, totalPages, setPage } = useAdminUsers();
 
   return (
     <>
@@ -112,6 +126,14 @@ export default function AdminUsersPage() {
       </div>
       <section className={styles.panel}>
         <UsersTable users={users} loading={loading} />
+        <Pagination
+          page={page}
+          totalPages={totalPages}
+          total={total}
+          pageSize={PAGE_SIZE}
+          itemCount={users.length}
+          onPageChange={setPage}
+        />
       </section>
     </>
   );

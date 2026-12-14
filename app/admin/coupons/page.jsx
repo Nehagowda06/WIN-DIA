@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import { useAuth } from "@/src/frontend/hooks/useAuth";
 import styles from "../admin.module.css";
+import Pagination from "../Pagination";
 
 const EMPTY = { 
   code: "", 
@@ -199,32 +200,49 @@ function CouponsTable({ coupons, loading, onToggle }) {
   );
 }
 
+const PAGE_SIZE = 50;
+
 export default function AdminCouponsPage() {
   const { authFetch } = useAuth();
   const [coupons, setCoupons] = useState([]);
   const [form, setForm] = useState(EMPTY);
   const [showForm, setShowForm] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  const [meta, setMeta] = useState({ total: 0, totalPages: 1 });
+  const requestSeq = useRef(0);
 
-  const load = () => {
+  const load = useCallback(() => {
+    const reqId = ++requestSeq.current;
     setLoading(true);
-    authFetch("/api/admin/coupons")
+    authFetch(`/api/admin/coupons?page=${page}&limit=${PAGE_SIZE}`)
       .then((res) => res.json())
       .then((data) => {
-        if (data.success && data.coupons) {
-          setCoupons(data.coupons);
+        if (reqId !== requestSeq.current) return; // stale response — ignore
+        if (data.success) {
+          const items = data.data?.items || data.coupons || [];
+          setCoupons(Array.isArray(items) ? items : []);
+          setMeta({
+            total: data.data?.total ?? (Array.isArray(items) ? items.length : 0),
+            totalPages: data.data?.totalPages ?? 1,
+          });
         } else {
           toast.error(data.error || "Could not load coupons");
         }
       })
       .catch((err) => {
+        if (reqId !== requestSeq.current) return;
         console.error('[ERROR] Loading coupons failed:', err);
         toast.error("Failed to load coupons");
       })
-      .finally(() => setLoading(false));
-  };
+      .finally(() => {
+        if (reqId === requestSeq.current) setLoading(false);
+      });
+  }, [authFetch, page]);
 
-  useEffect(load, []);
+  useEffect(() => {
+    load();
+  }, [load]);
 
   const save = async (e) => {
     e.preventDefault();
@@ -291,6 +309,14 @@ export default function AdminCouponsPage() {
 
       <section className={styles.panel}>
         <CouponsTable coupons={coupons} loading={loading} onToggle={toggle} />
+        <Pagination
+          page={page}
+          totalPages={meta.totalPages}
+          total={meta.total}
+          pageSize={PAGE_SIZE}
+          itemCount={coupons.length}
+          onPageChange={setPage}
+        />
       </section>
     </>
   );

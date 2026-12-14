@@ -22,13 +22,16 @@ export async function GET(request: Request) {
     }
 
     const { searchParams } = new URL(request.url);
-    const page = parseInt(searchParams.get('page') || '1', 10);
-    const pageSize = parseInt(searchParams.get('pageSize') || '50', 10);
+    const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1);
+    const limit = Math.max(1, parseInt(searchParams.get('limit') || searchParams.get('pageSize') || '50', 10) || 50);
 
     const productService = adminRes.value.scope.resolve<ProductService>(ServiceTokens.ProductService);
-    const result = await productService.listProducts({ page, pageSize });
-
-    return handleServiceResult(result);
+    const result = await productService.listProducts({ page, pageSize: limit });
+    if (!result.success) {
+      return handleServiceResult(result);
+    }
+    const totalPages = Math.max(1, Math.ceil(result.value.total / limit));
+    return NextResponse.json({ success: true, data: { ...result.value, page, totalPages } });
   } catch (err: any) {
     return NextResponse.json(
       createErrorResponse('INTERNAL_SERVER_ERROR', 'Internal server error'),

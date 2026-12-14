@@ -22,10 +22,17 @@ export async function GET(request: Request) {
       return handleServiceResult(result);
     }
 
-    // List all users for admin view
+    // List all users for admin view (paginated — total comes from an exact count)
+    const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1);
+    const limit = Math.max(1, parseInt(searchParams.get('limit') || searchParams.get('pageSize') || '50', 10) || 50);
+
     const profileRepo = adminRes.value.scope.resolve<ProfileRepository>(RepositoryTokens.ProfileRepository);
-    const result = await profileRepo.findWithPagination(1, 100);
-    return handleServiceResult(result);
+    const result = await profileRepo.findWithPagination(page, limit);
+    if (!result.success) {
+      return handleServiceResult(result);
+    }
+    const totalPages = Math.max(1, Math.ceil(result.value.total / limit));
+    return NextResponse.json({ success: true, data: { ...result.value, page, totalPages } });
   } catch (err: any) {
     return NextResponse.json(
       createErrorResponse('INTERNAL_SERVER_ERROR', 'Internal server error'),

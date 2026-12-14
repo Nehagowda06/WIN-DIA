@@ -33,18 +33,25 @@ export async function GET(request: Request) {
 
     const { searchParams } = new URL(request.url);
     const code = searchParams.get('code');
+    const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1);
+    const limit = Math.max(1, parseInt(searchParams.get('limit') || searchParams.get('pageSize') || '50', 10) || 50);
 
     const couponService = adminRes.value.scope.resolve<CouponService>(ServiceTokens.CouponService);
 
-    // No ?code param → list all coupons (admin table view).
+    // No ?code param → list coupons (admin table view, paginated).
     // With ?code param → look up a single coupon by code.
     if (!code) {
-      const result = await couponService.listCoupons();
+      const result = await couponService.listCoupons({ page, pageSize: limit });
       if (!result.success) {
         console.error('[API /api/admin/coupons GET] Failed to fetch coupons:', result.error);
         return handleServiceResult(result);
       }
-      return NextResponse.json({ success: true, coupons: result.value || [] });
+      const totalPages = Math.max(1, Math.ceil(result.value.total / limit));
+      return NextResponse.json({
+        success: true,
+        data: { ...result.value, page, totalPages },
+        coupons: result.value.items, // backwards-compatible key
+      });
     }
 
     const result = await couponService.getCouponByCode(code);

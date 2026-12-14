@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import { useAuth } from "@/src/frontend/hooks/useAuth";
 import styles from "../admin.module.css";
+import Pagination from "../Pagination";
 
 const EMPTY_PRODUCT = {
   name: "",
@@ -46,25 +47,38 @@ const CHECKBOX_FIELDS = [
 ];
 
 // ---- Data hook: encapsulates all product API calls (list / create / update) ----
+const PAGE_SIZE = 50;
+
 function useAdminProducts() {
   const { authFetch } = useAuth();
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  const [meta, setMeta] = useState({ total: 0, totalPages: 1 });
+  const requestSeq = useRef(0);
 
   const loadProducts = useCallback(() => {
+    const reqId = ++requestSeq.current;
     setLoading(true);
-    authFetch("/api/admin/products")
+    authFetch(`/api/admin/products?page=${page}&limit=${PAGE_SIZE}`)
       .then((res) => res.json())
       .then((data) => {
+        if (reqId !== requestSeq.current) return; // stale response — ignore
         if (data.success) {
           const items = data.data?.items || data.products || data.data || [];
           setProducts(Array.isArray(items) ? items : []);
+          setMeta({
+            total: data.data?.total ?? (Array.isArray(items) ? items.length : 0),
+            totalPages: data.data?.totalPages ?? 1,
+          });
         } else {
           toast.error(data.error || "Could not load products");
         }
       })
-      .finally(() => setLoading(false));
-  }, [authFetch]);
+      .finally(() => {
+        if (reqId === requestSeq.current) setLoading(false);
+      });
+  }, [authFetch, page]);
 
   useEffect(() => {
     loadProducts();
@@ -101,7 +115,7 @@ function useAdminProducts() {
     [authFetch, loadProducts]
   );
 
-  return { products, loading, createProduct, updateProduct };
+  return { products, loading, page, total: meta.total, totalPages: meta.totalPages, setPage, createProduct, updateProduct };
 }
 
 // ---- Add Product form ----
@@ -252,7 +266,7 @@ function ProductsTable({ products, loading, onUpdate }) {
 
 // ---- Page ----
 export default function AdminProductsPage() {
-  const { products, loading, createProduct, updateProduct } = useAdminProducts();
+  const { products, loading, page, total, totalPages, setPage, createProduct, updateProduct } = useAdminProducts();
   const [form, setForm] = useState(EMPTY_PRODUCT);
   const [showForm, setShowForm] = useState(false);
 
@@ -281,6 +295,14 @@ export default function AdminProductsPage() {
 
       <section className={styles.panel}>
         <ProductsTable products={products} loading={loading} onUpdate={updateProduct} />
+        <Pagination
+          page={page}
+          totalPages={totalPages}
+          total={total}
+          pageSize={PAGE_SIZE}
+          itemCount={products.length}
+          onPageChange={setPage}
+        />
       </section>
     </>
   );

@@ -176,9 +176,15 @@ export default function AdminDashboardPage() {
         const products = productsRes.data?.items || productsRes.products || productsRes.data || [];
         const users = usersRes.data?.items || usersRes.users || usersRes.data || [];
 
+        // Exact totals from the API (count: 'exact' in the database) —
+        // never items.length, which only counts the current page.
+        const ordersTotal = ordersRes.data?.total ?? (Array.isArray(orders) ? orders.length : 0);
+        const productsTotal = productsRes.data?.total ?? (Array.isArray(products) ? products.length : 0);
+        const usersTotal = usersRes.data?.total ?? (Array.isArray(users) ? users.length : 0);
+
         // Don't fetch tracking - just use database values
         // The tracking API was overwriting correct "delivered" status with wrong data
-
+        
         // Calculate stats with current database data
         const pendingStatuses = ["placed", "shipped", "out_for_delivery"];
         const pendingOrders = orders.filter(o => pendingStatuses.includes(o.order_status));
@@ -189,10 +195,10 @@ export default function AdminDashboardPage() {
           .slice(0, RECENT_ORDERS_LIMIT);
 
         setStats({
-          totalOrders: orders.length,
+          totalOrders: ordersTotal,
           pendingOrders: pendingOrders.length,
-          totalProducts: products.length,
-          totalUsers: users.length,
+          totalProducts: productsTotal,
+          totalUsers: usersTotal,
           recentOrders,
         });
         setLoading(false);
