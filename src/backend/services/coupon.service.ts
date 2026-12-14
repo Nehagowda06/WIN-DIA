@@ -21,6 +21,7 @@ export interface CouponService {
   getCouponByCode(code: string): Promise<Result<Coupon, AppError>>;
   listCoupons(options?: { page?: number; pageSize?: number }): Promise<Result<{ items: Coupon[]; total: number }, AppError>>;
   updateCoupon(id: string, dto: Partial<Coupon>): Promise<Result<Coupon, AppError>>;
+  deleteCoupon(id: string): Promise<Result<boolean, AppError>>;
   incrementUsage(couponId: string): Promise<Result<Coupon, AppError>>;
 }
 
@@ -113,6 +114,15 @@ export class CouponServiceImpl implements CouponService {
       return failure(new NotFoundError(`Coupon ID ${id} not found`));
     }
     return this.couponRepo.update(id, dto);
+  }
+
+  public async deleteCoupon(id: string): Promise<Result<boolean, AppError>> {
+    const existing = await this.couponRepo.findById(id);
+    if (!existing.success) return failure(existing.error);
+    if (!existing.value) {
+      return failure(new NotFoundError(`Coupon ID ${id} not found`));
+    }
+    return this.couponRepo.delete(id);
   }
 
   public async incrementUsage(couponId: string): Promise<Result<Coupon, AppError>> {

@@ -11,11 +11,28 @@ const EMPTY = {
   description: "",
   discount_type: "percentage", 
   discount_value: "", 
-  min_order_amount: "", 
+  min_order_amount: "",
   max_discount_amount: "",
   usage_limit: "", 
   starts_at: "",
   expires_at: "" 
+};
+
+// datetime-local inputs hold a naive LOCAL string ("2026-12-15T23:59").
+// Convert to a proper UTC ISO string for the API/DB (IST 23:59 → 18:29Z).
+const toUtcIso = (localValue) =>
+  localValue ? new Date(localValue).toISOString() : null;
+
+// DB timestamptz (UTC) → local "YYYY-MM-DDTHH:mm" for datetime-local inputs.
+const toLocalInput = (isoValue) => {
+  if (!isoValue) return "";
+  const date = new Date(isoValue);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (n) => String(n).padStart(2, "0");
+  return (
+    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
+    `T${pad(date.getHours())}:${pad(date.getMinutes())}`
+  );
 };
 
 function formatMinOrder(value) {
@@ -26,11 +43,56 @@ function formatUsage(timesUsed, usageLimit) {
   return `${timesUsed || 0}${usageLimit ? ` / ${usageLimit}` : ""}`;
 }
 
+// Shows the expiry in the admin's LOCAL time (e.g. "15 Dec 2026, 23:59"),
+// so a 23:59 IST expiry displays as 23:59 — not 18:29.
 function formatExpiry(expiresAt) {
-  return expiresAt ? new Date(expiresAt).toLocaleDateString("en-IN") : "-";
+  if (!expiresAt) return "-";
+  const date = new Date(expiresAt);
+  if (Number.isNaN(date.getTime())) return "-";
+  return date.toLocaleString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
 }
 
-function CouponForm({ form, setForm, onSave }) {
+// Shared payload builder for Create and Edit — includes the timezone conversion.
+function buildPayload(form) {
+  return {
+    code: form.code.trim().toUpperCase(),
+    description: form.description.trim() || null,
+    discount_type: form.discount_type,
+    discount_value: form.discount_value === "" ? null : parseFloat(form.discount_value),
+    min_order_amount: form.min_order_amount ? parseFloat(form.min_order_amount) : null,
+    max_discount_amount: form.max_discount_amount ? parseFloat(form.max_discount_amount) : null,
+    usage_limit: form.usage_limit ? parseInt(form.usage_limit, 10) : null,
+    starts_at: toUtcIso(form.starts_at),
+    expires_at: toUtcIso(form.expires_at),
+  };
+}
+
+// Converts a coupon from the API into the string-based shape CouponForm expects,
+// turning UTC timestamps back into local datetime-local strings.
+function couponToForm(coupon) {
+  const toInput = (value) =>
+    value === null || value === undefined ? "" : String(value);
+  return {
+    code: coupon.code || "",
+    description: coupon.description || "",
+    discount_type: coupon.discount_type || "percentage",
+    discount_value: toInput(coupon.discount_value),
+    min_order_amount: toInput(coupon.min_order_amount),
+    max_discount_amount: toInput(coupon.max_discount_amount),
+    usage_limit: toInput(coupon.usage_limit),
+    starts_at: toLocalInput(coupon.starts_at),
+    expires_at: toLocalInput(coupon.expires_at),
+  };
+}
+
+function CouponForm({ form, setForm, onSave, submitLabel = "Create Coupon" }) {
   return (
     <form className={`${styles.panel} ${styles.form}`} onSubmit={onSave}>
       <div className={styles.formGrid}>
@@ -139,13 +201,13 @@ function CouponForm({ form, setForm, onSave }) {
         </label>
       </div>
       <button className={styles.button} style={{ marginTop: 14 }} type="submit">
-        Create Coupon
+        {submitLabel}
       </button>
     </form>
   );
 }
 
-function CouponRow({ coupon, onToggle }) {
+function CouponRow({ coupon, onToggle, onEdit, onDelete }) {
   const discountDisplay = coupon.discount_type === 'percentage' 
     ? `${coupon.discount_value}%` 
     : `₹${coupon.discount_value}`;
@@ -165,11 +227,29 @@ function CouponRow({ coupon, onToggle }) {
           {coupon.is_active ? "Active" : "Inactive"}
         </button>
       </td>
+      <td>
+        <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+          <button
+            className={`${styles.button} ${styles.buttonSecondary}`}
+            style={{ fontSize: "13px", padding: "6px 12px", minHeight: "32px" }}
+            onClick={() => onEdit(coupon)}
+          >
+            Edit
+          </button>
+          <button
+            className={`${styles.button} ${styles.buttonSecondary}`}
+            style={{ fontSize: "13px", padding: "6px 12px", minHeight: "32px" }}
+            onClick={() => onDelete(coupon)}
+          >
+            Delete
+          </button>
+        </div>
+      </td>
     </tr>
   );
 }
 
-function CouponsTable({ coupons, loading, onToggle }) {
+function CouponsTable({ coupons, loading, onToggle, onEdit, onDelete }) {
   if (loading) return <div className={styles.empty}>Loading coupons...</div>;
 
   return (
@@ -183,15 +263,16 @@ function CouponsTable({ coupons, loading, onToggle }) {
             <th>Used</th>
             <th>Expires</th>
             <th>Status</th>
+            <th>Actions</th>
           </tr>
         </thead>
         <tbody>
           {coupons.map((coupon) => (
-            <CouponRow key={coupon.id} coupon={coupon} onToggle={onToggle} />
+            <CouponRow key={coupon.id} coupon={coupon} onToggle={onToggle} onEdit={onEdit} onDelete={onDelete} />
           ))}
           {!coupons.length && (
             <tr>
-              <td colSpan="6">No coupons found.</td>
+              <td colSpan="7">No coupons found.</td>
             </tr>
           )}
         </tbody>
@@ -207,6 +288,8 @@ export default function AdminCouponsPage() {
   const [coupons, setCoupons] = useState([]);
   const [form, setForm] = useState(EMPTY);
   const [showForm, setShowForm] = useState(false);
+  const [editing, setEditing] = useState(null); // coupon open in the Edit modal
+  const [editForm, setEditForm] = useState(EMPTY);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [meta, setMeta] = useState({ total: 0, totalPages: 1 });
@@ -246,19 +329,9 @@ export default function AdminCouponsPage() {
 
   const save = async (e) => {
     e.preventDefault();
-    
-    // Convert form data to match API expectations
-    const payload = {
-      code: form.code.trim().toUpperCase(),
-      description: form.description.trim() || null,
-      discount_type: form.discount_type,
-      discount_value: parseFloat(form.discount_value),
-      min_order_amount: form.min_order_amount ? parseFloat(form.min_order_amount) : null,
-      max_discount_amount: form.max_discount_amount ? parseFloat(form.max_discount_amount) : null,
-      usage_limit: form.usage_limit ? parseInt(form.usage_limit) : null,
-      starts_at: form.starts_at || null,
-      expires_at: form.expires_at || null,
-    };
+
+    // Shared builder: coerces numbers and converts local datetime → UTC ISO
+    const payload = buildPayload(form);
 
     try {
       const res = await authFetch("/api/admin/coupons", { 
@@ -293,6 +366,53 @@ export default function AdminCouponsPage() {
     else load();
   };
 
+  const openEdit = (coupon) => {
+    setEditing(coupon);
+    setEditForm(couponToForm(coupon));
+  };
+
+  const saveEdit = async (e) => {
+    e.preventDefault();
+
+    const payload = buildPayload(editForm);
+    try {
+      const res = await authFetch("/api/admin/coupons", {
+        method: "PUT",
+        body: JSON.stringify({ id: editing.id, ...payload }),
+      });
+      const data = await res.json();
+      if (!data.success) {
+        toast.error(data.error || "Could not update coupon");
+        return;
+      }
+      toast.success("Coupon updated");
+      setEditing(null);
+      load();
+    } catch (err) {
+      console.error('[ERROR] Update coupon exception:', err);
+      toast.error("Failed to update coupon");
+    }
+  };
+
+  const remove = async (coupon) => {
+    if (!window.confirm(`Delete coupon "${coupon.code}"? This cannot be undone.`)) return;
+    try {
+      const res = await authFetch(`/api/admin/coupons?id=${coupon.id}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!data.success) {
+        toast.error(data.error || "Could not delete coupon");
+        return;
+      }
+      toast.success("Coupon deleted");
+      load();
+    } catch (err) {
+      console.error('[ERROR] Delete coupon exception:', err);
+      toast.error("Failed to delete coupon");
+    }
+  };
+
   return (
     <>
       <div className={styles.toolbar}>
@@ -308,7 +428,13 @@ export default function AdminCouponsPage() {
       {showForm && <CouponForm form={form} setForm={setForm} onSave={save} />}
 
       <section className={styles.panel}>
-        <CouponsTable coupons={coupons} loading={loading} onToggle={toggle} />
+        <CouponsTable
+          coupons={coupons}
+          loading={loading}
+          onToggle={toggle}
+          onEdit={openEdit}
+          onDelete={remove}
+        />
         <Pagination
           page={page}
           totalPages={meta.totalPages}
@@ -318,6 +444,32 @@ export default function AdminCouponsPage() {
           onPageChange={setPage}
         />
       </section>
+
+      {/* Edit modal — reuses the validated Coupon form fields */}
+      {editing && (
+        <div className={styles.modal} onClick={() => setEditing(null)}>
+          <div
+            className={styles.modalContent}
+            style={{ maxWidth: 760 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className={styles.modalHeader}>
+              <h2>Edit Coupon</h2>
+              <button className={styles.closeBtn} onClick={() => setEditing(null)}>
+                ✕
+              </button>
+            </div>
+            <div style={{ padding: 20, overflowY: "auto" }}>
+              <CouponForm
+                form={editForm}
+                setForm={setEditForm}
+                onSave={saveEdit}
+                submitLabel="Save Changes"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }
