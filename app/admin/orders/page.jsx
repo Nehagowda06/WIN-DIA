@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import { useAuth } from "@/src/frontend/hooks/useAuth";
 import styles from "../admin.module.css";
+import Pagination from "../Pagination";
 import * as XLSX from "xlsx";
 
 // DTDC Tracking Statuses - Only show statuses that DTDC provides
@@ -56,23 +57,13 @@ function generateShippingLabel(order) {
   
   // Get order items - REAL DATA
   const items = order.order_items || [];
-  console.log('[DEBUG] Packing slip - Order items:', items);
-  console.log('[DEBUG] Packing slip - Items count:', items.length);
-  
+
   const totalItems = items.reduce((sum, item) => sum + (item.qty || item.quantity || 1), 0);
   const subtotal = order.items_price || 0;
   const shipping = order.shipping_price || 0;
   const discount = order.discount_price || 0;
   const total = order.total_price || 0;
-  
-  console.log('[DEBUG] Packing slip - Pricing breakdown:', {
-    subtotal,
-    shipping,
-    discount,
-    total,
-    order_discount_price: order.discount_price
-  });
-  
+
   // Payment status
   const paymentStatus = order.payment_status === 'paid' ? 'PAID' : 
                         order.payment_method === 'cod' ? 'COD' : 'PENDING';
@@ -81,7 +72,7 @@ function generateShippingLabel(order) {
 <!DOCTYPE html>
 <html>
 <head>
-  <title>Packing Slip - ${orderNumber}</title>
+  <title>Packing Slip - ${esc(orderNumber)}</title>
   <meta charset="UTF-8">
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -286,11 +277,11 @@ function generateShippingLabel(order) {
   <div class="info-section">
     <div class="info-row">
       <span class="info-label">Order #</span>
-      <span class="info-value">: ${orderNumber}</span>
+      <span class="info-value">: ${esc(orderNumber)}</span>
     </div>
     <div class="info-row">
       <span class="info-label">Order Date</span>
-      <span class="info-value">: ${orderDate}</span>
+      <span class="info-value">: ${esc(orderDate)}</span>
     </div>
   </div>
 
@@ -299,10 +290,10 @@ function generateShippingLabel(order) {
   <!-- Ship To -->
   <div class="ship-to-title">SHIP TO:</div>
   <div class="address-block">
-    ${addr.full_name || addr.name || 'Customer Name'}<br>
-    ${addr.address_line1 || addr.street || 'Address Line 1'}<br>
-    ${addr.address_line2 ? addr.address_line2 + '<br>' : ''}${addr.city || 'City'}, ${addr.state || 'State'} - ${addr.pincode || 'PIN'}<br>
-    Phone: +91 ${addr.phone || '00000 00000'}
+    ${esc(addr.full_name || addr.name || 'Customer Name')}<br>
+    ${esc(addr.address_line1 || addr.street || 'Address Line 1')}<br>
+    ${addr.address_line2 ? esc(addr.address_line2) + '<br>' : ''}${esc(addr.city || 'City')}, ${esc(addr.state || 'State')} - ${esc(addr.pincode || 'PIN')}<br>
+    Phone: +91 ${esc(addr.phone || '00000 00000')}
   </div>
 
   <div class="divider"></div>
@@ -323,9 +314,9 @@ function generateShippingLabel(order) {
         const displayName = flavor ? `${productName} - ${flavor}` : productName;
         return `
         <tr>
-          <td>${displayName}</td>
-          <td class="qty-col">${item.qty || item.quantity || 1}</td>
-          <td class="price-col">₹${((item.price || 0) * (item.qty || item.quantity || 1)).toFixed(0)}</td>
+          <td>${esc(displayName)}</td>
+          <td class="qty-col">${esc(item.qty || item.quantity || 1)}</td>
+          <td class="price-col">₹${esc(((item.price || 0) * (item.qty || item.quantity || 1)).toFixed(0))}</td>
         </tr>
       `}).join('')}
     </tbody>
@@ -335,20 +326,20 @@ function generateShippingLabel(order) {
   <div class="summary">
     <div class="summary-row">
       <span>Items</span>
-      <span>${totalItems}</span>
+      <span>${esc(totalItems)}</span>
     </div>
     <div class="summary-row">
       <span>Subtotal</span>
-      <span>₹${subtotal.toFixed(0)}</span>
+      <span>₹${esc(subtotal.toFixed(0))}</span>
     </div>
     <div class="summary-row">
       <span>Shipping</span>
-      <span>₹${shipping.toFixed(0)}</span>
+      <span>₹${esc(shipping.toFixed(0))}</span>
     </div>
     ${discount > 0 ? `
     <div class="summary-row">
       <span>Discount</span>
-      <span>- ₹${discount.toFixed(0)}</span>
+      <span>- ₹${esc(discount.toFixed(0))}</span>
     </div>
     ` : ''}
   </div>
@@ -357,7 +348,7 @@ function generateShippingLabel(order) {
   <div class="total-section">
     <div class="total-row">
       <span>TOTAL</span>
-      <span>₹${total.toFixed(0)}</span>
+      <span>₹${esc(total.toFixed(0))}</span>
     </div>
   </div>
 
@@ -445,7 +436,6 @@ function OrderRow({ order, authFetch, onOrderUpdate }) {
       const data = await response.json();
       
       if (data.success && data.data) {
-        console.log('[DEBUG] Full order data:', data.data);
         generateShippingLabel(data.data);
       } else {
         toast.error("Could not load order details");
@@ -1006,6 +996,88 @@ function TransactionDetailsTable({ orders, onClose }) {
 
 // ─── Page ───────────────────────────────────────────────────────────────────
 
+const PAGE_SIZE = 50;
+
+// Client-side filters that are NOT pushed to the server (date range, amount,
+// payment). Status and order-number search are applied server-side so they
+// match against the whole database, not just the loaded page.
+function applyClientFilters(orders, columnFilters) {
+  let filtered = [...orders];
+
+  if (columnFilters.orderNumber) {
+    filtered = filtered.filter(order =>
+      (order.order_number || order.id).toLowerCase().includes(columnFilters.orderNumber.toLowerCase())
+    );
+  }
+  if (columnFilters.total) {
+    filtered = filtered.filter(order =>
+      formatCurrency(order.total_price).includes(columnFilters.total)
+    );
+  }
+  if (columnFilters.payment) {
+    filtered = filtered.filter(order => {
+      const status = order.payment_status || "cod_pending"; // Default to cod_pending instead of "pending"
+      const label = 
+        status === "paid" || status === "cod_collected" ? "Paid" :
+        status === "cod_pending" || status === "pending" ? "Pending" : // Handle both cod_pending and pending
+        status === "refund_initiated" ? "Refunding" :
+        status === "refunded" ? "Refunded" :
+        status === "failed" ? "Failed" :
+        "Pending"; // Final fallback
+      return label === columnFilters.payment;
+    });
+  }
+  if (columnFilters.status) {
+    filtered = filtered.filter(order =>
+      (order.order_status || "placed") === columnFilters.status
+    );
+  }
+
+  // Apply date range filter
+  if (columnFilters.dateRange) {
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+    filtered = filtered.filter(order => {
+      const orderDate = new Date(order.created_at);
+      
+      switch (columnFilters.dateRange) {
+        case "today":
+          return orderDate >= today;
+        case "yesterday":
+          const yesterday = new Date(today);
+          yesterday.setDate(yesterday.getDate() - 1);
+          return orderDate >= yesterday && orderDate < today;
+        case "last7days":
+          const last7 = new Date(today);
+          last7.setDate(last7.getDate() - 7);
+          return orderDate >= last7;
+        case "thisweek":
+          const thisWeekStart = new Date(today);
+          thisWeekStart.setDate(today.getDate() - today.getDay());
+          return orderDate >= thisWeekStart;
+        case "lastweek":
+          const lastWeekEnd = new Date(today);
+          lastWeekEnd.setDate(today.getDate() - today.getDay() - 1);
+          const lastWeekStart = new Date(lastWeekEnd);
+          lastWeekStart.setDate(lastWeekEnd.getDate() - 6);
+          return orderDate >= lastWeekStart && orderDate <= lastWeekEnd;
+        case "thismonth":
+          const thisMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+          return orderDate >= thisMonthStart;
+        case "lastmonth":
+          const lastMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+          const lastMonthEnd = new Date(now.getFullYear(), now.getMonth(), 0);
+          return orderDate >= lastMonthStart && orderDate <= lastMonthEnd;
+        default:
+          return true;
+      }
+    });
+  }
+
+  return filtered;
+}
+
 export default function AdminOrdersPage() {
   const { authFetch } = useAuth();
   const [orders, setOrders] = useState([]);
@@ -1019,108 +1091,83 @@ export default function AdminOrdersPage() {
   });
   const [loading, setLoading] = useState(true);
   const [showDetails, setShowDetails] = useState(false);
+  const [page, setPage] = useState(1);
+  const [meta, setMeta] = useState({ total: 0, totalPages: 1 });
+  const [exporting, setExporting] = useState(false);
+
+  // Monotonic request id so a stale response (older page/filter) can never
+  // overwrite a newer one when requests race.
+  const requestSeq = useRef(0);
 
   const load = useCallback(() => {
+    const reqId = ++requestSeq.current;
     setLoading(true);
-    authFetch(`/api/admin/orders`)
+    const params = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE) });
+    if (columnFilters.status) params.set("status", columnFilters.status);
+    if (columnFilters.orderNumber) params.set("search", columnFilters.orderNumber);
+
+    authFetch(`/api/admin/orders?${params}`)
       .then((res) => res.json())
       .then((data) => {
+        if (reqId !== requestSeq.current) return; // stale response — ignore
         if (data.success) {
           const items = data.data?.items || data.orders || data.data || [];
           setOrders(Array.isArray(items) ? items : []);
+          setMeta({
+            total: data.data?.total ?? (Array.isArray(items) ? items.length : 0),
+            totalPages: data.data?.totalPages ?? 1,
+          });
         } else {
           toast.error(data.error || "Could not load orders");
         }
       })
       .catch((err) => {
+        if (reqId !== requestSeq.current) return;
         console.error("Error loading orders:", err);
         toast.error("Failed to load orders");
       })
-      .finally(() => setLoading(false));
-  }, [authFetch]);
+      .finally(() => {
+        if (reqId === requestSeq.current) setLoading(false);
+      });
+  }, [authFetch, page, columnFilters.status, columnFilters.orderNumber]);
 
   useEffect(() => {
     load();
   }, [load]);
 
-  // Apply column filters
+  // Server-side filters (status / order-number search) always restart at page 1
   useEffect(() => {
-    let filtered = [...orders];
+    setPage(1);
+  }, [columnFilters.status, columnFilters.orderNumber]);
 
-    // Apply column filters
-    if (columnFilters.orderNumber) {
-      filtered = filtered.filter(order =>
-        (order.order_number || order.id).toLowerCase().includes(columnFilters.orderNumber.toLowerCase())
-      );
-    }
-    if (columnFilters.total) {
-      filtered = filtered.filter(order =>
-        formatCurrency(order.total_price).includes(columnFilters.total)
-      );
-    }
-    if (columnFilters.payment) {
-      filtered = filtered.filter(order => {
-        const status = order.payment_status || "cod_pending"; // Default to cod_pending instead of "pending"
-        const label = 
-          status === "paid" || status === "cod_collected" ? "Paid" :
-          status === "cod_pending" || status === "pending" ? "Pending" : // Handle both cod_pending and pending
-          status === "refund_initiated" ? "Refunding" :
-          status === "refunded" ? "Refunded" :
-          status === "failed" ? "Failed" :
-          "Pending"; // Final fallback
-        return label === columnFilters.payment;
-      });
-    }
-    if (columnFilters.status) {
-      filtered = filtered.filter(order =>
-        (order.order_status || "placed") === columnFilters.status
-      );
-    }
-
-    // Apply date range filter
-    if (columnFilters.dateRange) {
-      const now = new Date();
-      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-
-      filtered = filtered.filter(order => {
-        const orderDate = new Date(order.created_at);
-        
-        switch (columnFilters.dateRange) {
-          case "today":
-            return orderDate >= today;
-          case "yesterday":
-            const yesterday = new Date(today);
-            yesterday.setDate(yesterday.getDate() - 1);
-            return orderDate >= yesterday && orderDate < today;
-          case "last7days":
-            const last7 = new Date(today);
-            last7.setDate(last7.getDate() - 7);
-            return orderDate >= last7;
-          case "thisweek":
-            const thisWeekStart = new Date(today);
-            thisWeekStart.setDate(today.getDate() - today.getDay());
-            return orderDate >= thisWeekStart;
-          case "lastweek":
-            const lastWeekEnd = new Date(today);
-            lastWeekEnd.setDate(today.getDate() - today.getDay() - 1);
-            const lastWeekStart = new Date(lastWeekEnd);
-            lastWeekStart.setDate(lastWeekEnd.getDate() - 6);
-            return orderDate >= lastWeekStart && orderDate <= lastWeekEnd;
-          case "thismonth":
-            const thisMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-            return orderDate >= thisMonthStart;
-          case "lastmonth":
-            const lastMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-            const lastMonthEnd = new Date(now.getFullYear(), now.getMonth(), 0);
-            return orderDate >= lastMonthStart && orderDate <= lastMonthEnd;
-          default:
-            return true;
-        }
-      });
-    }
-
-    setFilteredOrders(filtered);
+  // Apply remaining (client-side) column filters to the loaded page
+  useEffect(() => {
+    setFilteredOrders(applyClientFilters(orders, columnFilters));
   }, [orders, columnFilters]);
+
+  // Export: fetch ALL matching orders from the server (status + search applied
+  // there), then apply the remaining client-side filters locally, so the file
+  // contains every matching row — not just the current page.
+  const handleExport = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const params = new URLSearchParams({ all: "true" });
+      if (columnFilters.status) params.set("status", columnFilters.status);
+      if (columnFilters.orderNumber) params.set("search", columnFilters.orderNumber);
+      const res = await authFetch(`/api/admin/orders?${params}`);
+      const data = await res.json();
+      if (!data.success) throw new Error(data.error || "Export failed");
+      const allItems = Array.isArray(data.data?.items) ? data.data.items : [];
+      const rows = applyClientFilters(allItems, columnFilters);
+      exportToExcel(rows);
+    } catch (err) {
+      console.error("Export failed:", err);
+      toast.error("Failed to export orders");
+    } finally {
+      setExporting(false);
+    }
+  };
 
   return (
     <>
@@ -1138,10 +1185,10 @@ export default function AdminOrdersPage() {
           </button>
           <button
             className={`${styles.button} ${styles.buttonSecondary}`}
-            onClick={() => exportToExcel(filteredOrders)}
-            disabled={loading || !filteredOrders.length}
+            onClick={handleExport}
+            disabled={loading || exporting || !filteredOrders.length}
           >
-            📥 Export Excel
+            {exporting ? "⏳ Exporting..." : "📥 Export Excel"}
           </button>
         </div>
       </div>
@@ -1154,6 +1201,14 @@ export default function AdminOrdersPage() {
           columnFilters={columnFilters}
           setColumnFilters={setColumnFilters}
           onOrderUpdate={load}
+        />
+        <Pagination
+          page={page}
+          totalPages={meta.totalPages}
+          total={meta.total}
+          pageSize={PAGE_SIZE}
+          itemCount={orders.length}
+          onPageChange={setPage}
         />
       </section>
 

@@ -151,7 +151,10 @@ export class RequestScopedContainer {
       case RepositoryTokens.ProductReviewRepository:
         return new SupabaseProductReviewRepository(this.client) as any;
       case RepositoryTokens.CouponRepository:
-        return new SupabaseCouponRepository(this.client) as any;
+        // Service-role client: coupon writes (admin create/edit/delete, checkout usage
+        // increment) are server-side only and must bypass user-level RLS — same pattern
+        // as Product/Order/Settings. Admin routes still gate on getAdminUserContext.
+        return new SupabaseCouponRepository(getAdminClient()) as any;
       case RepositoryTokens.ContactMessageRepository:
         return new SupabaseContactMessageRepository(this.client) as any;
       case RepositoryTokens.SettingsRepository:

@@ -19,8 +19,9 @@ export interface CouponService {
   calculateDiscount(dto: ApplyCouponDTO): Promise<Result<CouponCalculationResult, AppError>>;
   createCoupon(dto: CreateCouponDTO): Promise<Result<Coupon, AppError>>;
   getCouponByCode(code: string): Promise<Result<Coupon, AppError>>;
-  listCoupons(): Promise<Result<Coupon[], AppError>>;
+  listCoupons(options?: { page?: number; pageSize?: number }): Promise<Result<{ items: Coupon[]; total: number }, AppError>>;
   updateCoupon(id: string, dto: Partial<Coupon>): Promise<Result<Coupon, AppError>>;
+  deleteCoupon(id: string): Promise<Result<boolean, AppError>>;
   incrementUsage(couponId: string): Promise<Result<Coupon, AppError>>;
 }
 
@@ -100,8 +101,10 @@ export class CouponServiceImpl implements CouponService {
     return success(couponRes.value);
   }
 
-  public async listCoupons(): Promise<Result<Coupon[], AppError>> {
-    return this.couponRepo.findAll();
+  public async listCoupons(options?: { page?: number; pageSize?: number }): Promise<Result<{ items: Coupon[]; total: number }, AppError>> {
+    // Exact total via count:'exact' + .range() applied in the repository,
+    // so filters/pages are computed against the whole table.
+    return this.couponRepo.findWithPagination(options?.page || 1, options?.pageSize || 50, undefined, 'created_at', 'desc');
   }
 
   public async updateCoupon(id: string, dto: Partial<Coupon>): Promise<Result<Coupon, AppError>> {
@@ -111,6 +114,15 @@ export class CouponServiceImpl implements CouponService {
       return failure(new NotFoundError(`Coupon ID ${id} not found`));
     }
     return this.couponRepo.update(id, dto);
+  }
+
+  public async deleteCoupon(id: string): Promise<Result<boolean, AppError>> {
+    const existing = await this.couponRepo.findById(id);
+    if (!existing.success) return failure(existing.error);
+    if (!existing.value) {
+      return failure(new NotFoundError(`Coupon ID ${id} not found`));
+    }
+    return this.couponRepo.delete(id);
   }
 
   public async incrementUsage(couponId: string): Promise<Result<Coupon, AppError>> {

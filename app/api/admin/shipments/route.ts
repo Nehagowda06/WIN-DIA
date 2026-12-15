@@ -121,7 +121,7 @@ export async function POST(request: Request) {
   } catch (err: any) {
     console.error('[admin/shipments] Error:', err.message);
     return NextResponse.json(
-      createErrorResponse('INTERNAL_SERVER_ERROR', err.message || 'An unexpected error occurred'),
+      createErrorResponse('INTERNAL_SERVER_ERROR', 'Internal server error'),
       { status: 500 }
     );
   }
@@ -182,7 +182,7 @@ export async function GET(request: Request) {
     });
   } catch (err: any) {
     return NextResponse.json(
-      createErrorResponse('INTERNAL_SERVER_ERROR', err.message || 'An unexpected error occurred'),
+      createErrorResponse('INTERNAL_SERVER_ERROR', 'Internal server error'),
       { status: 500 }
     );
   }

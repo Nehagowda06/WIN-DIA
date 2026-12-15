@@ -17,7 +17,8 @@ export interface IBaseRepository<T, ID = string, CreateDTO = Partial<T>, UpdateD
     pageSize?: number,
     filter?: Record<string, unknown>,
     sortBy?: string,
-    sortOrder?: 'asc' | 'desc'
+    sortOrder?: 'asc' | 'desc',
+    search?: { column: string; value: string }
   ): Promise<Result<{ items: T[]; total: number }, AppError>>;
   create(data: CreateDTO): Promise<Result<T, AppError>>;
   update(id: ID, data: UpdateDTO): Promise<Result<T, AppError>>;
@@ -150,7 +151,8 @@ export abstract class BaseRepository<T extends { id?: string }, ID = string, Cre
     pageSize?: number,
     filter?: Record<string, unknown>,
     sortBy: string = 'created_at',
-    sortOrder: 'asc' | 'desc' = 'desc'
+    sortOrder: 'asc' | 'desc' = 'desc',
+    search?: { column: string; value: string }
   ): Promise<Result<{ items: T[]; total: number }, AppError>> {
     try {
       const { offset, limit } = calculatePagination(page, pageSize);
@@ -164,6 +166,13 @@ export abstract class BaseRepository<T extends { id?: string }, ID = string, Cre
             query = query.eq(key, value);
           }
         }
+      }
+
+      // Text search applied BEFORE .range() so it filters the whole table,
+      // not just the current page. Escapes LIKE wildcards in user input.
+      if (search?.column && search?.value) {
+        const escaped = search.value.replace(/[\\%_]/g, (c) => `\\${c}`);
+        query = query.ilike(search.column, `%${escaped}%`);
       }
 
       query = query.order(sortBy, { ascending: sortOrder === 'asc' });
