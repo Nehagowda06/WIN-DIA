@@ -17,6 +17,7 @@ import {
 import { flavorLabel } from "@/src/frontend/lib/comboFlavors";
 import { calculateOrderBundlePricing } from "@/src/frontend/lib/pricing";
 import { addToWishlist } from "@/src/frontend/redux/slices/wishlistSlice";
+import { trackInitiateCheckout } from "@/src/frontend/lib/tracking/events";
 import styles from "./CartPage.module.css";
 
 const FREE_THRESHOLD = 0; // Free delivery always — no threshold needed
@@ -135,6 +136,7 @@ export default function CartPage() {
 
   const handleCheckout = () => {
     if (!cartItems.length) return;
+    trackInitiateCheckout(cartItems); // real click on the checkout button
     router.push("/checkout");
   };
 
