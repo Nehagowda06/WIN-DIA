@@ -2,17 +2,9 @@
 import { useState } from "react";
 import Link from "next/link";
 import { FiCheckCircle, FiSearch, FiTruck, FiXCircle } from "react-icons/fi";
-
-const COD_STEPS = ["placed", "confirmed", "shipped", "out_for_delivery", "delivered", "payment_collected"];
-const COD_LABELS = {
-  placed: "Order Placed", confirmed: "Confirmed", shipped: "Shipped",
-  out_for_delivery: "Out for Delivery", delivered: "Delivered", payment_collected: "Payment Collected",
-};
-const ONLINE_STEPS = ["placed", "paid", "shipped", "out_for_delivery", "delivered"];
-const ONLINE_LABELS = {
-  placed: "Order Placed", paid: "Payment Confirmed", shipped: "Shipped",
-  out_for_delivery: "Out for Delivery", delivered: "Delivered",
-};
+import {
+  COD_STEPS, COD_LABELS, ONLINE_STEPS, ONLINE_LABELS,
+} from "@/src/frontend/lib/orderStatusConfig";
 
 const BROWN = "#3B1F0F";
 const GOLD = "#C9A84C";
@@ -80,8 +72,8 @@ export default function TrackOrderPage() {
 
     const baseIdx = steps.indexOf(display);
     const dtdcKey = !isCOD && result.step === "confirmed"
-  ? (result.paymentStatus === "paid" ? "paid" : "placed")
-  : result.step;
+      ? (result.paymentStatus === "paid" ? "paid" : "placed")
+      : result.step;
     const dtdcIdx = result.step ? steps.indexOf(dtdcKey) : -1;
     statusIdx = Math.max(baseIdx, dtdcIdx, 0);
   }
