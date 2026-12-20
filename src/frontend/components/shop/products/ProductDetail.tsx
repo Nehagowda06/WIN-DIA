@@ -1,11 +1,11 @@
-"use client";
+﻿"use client";
 
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useMemo, useEffect, type TouchEvent } from "react";
 import toast from "react-hot-toast";
-import { useDispatch, useSelector } from "react-redux";
+import { useDispatch, useSelector, useStore } from "react-redux";
 
 import { addToCart } from "@/src/frontend/redux/slices/cartSlice";
 import {
@@ -13,6 +13,12 @@ import {
   removeFromWishlist,
 } from "@/src/frontend/redux/slices/wishlistSlice";
 import { supabase } from "@/src/frontend/lib/supabase/client";
+import { useMarketingConsent } from "@/src/frontend/lib/tracking/useMarketingConsent";
+import {
+  trackViewContent,
+  trackAddToCart,
+  trackInitiateCheckout,
+} from "@/src/frontend/lib/tracking/events";
 
 import { ProductCard } from "./ProductCard";
 import { Breadcrumbs } from "@/src/frontend/components/Seo/Breadcrumbs";
@@ -78,6 +84,7 @@ function ProductDetailContent({
   routeId: string;
 }) {
   const dispatch = useDispatch();
+  const store = useStore();
   const router = useRouter();
   const wishlistItems = useSelector((s: any) => s.wishlist.wishlistItems);
 
@@ -88,6 +95,18 @@ function ProductDetailContent({
   const [quantity, setQuantityState] = useState(0);
   
   const storeProduct = useMemo(() => toStoreProduct(product, theme), [product, theme]);
+
+  // ViewContent: once per product page view (also fires if consent is accepted
+  // after the page was opened, since `consent` is a dependency).
+  const consent = useMarketingConsent();
+  const viewedProductId = useRef<string | null>(null);
+  useEffect(() => {
+    if (consent !== "granted") return;
+    if (viewedProductId.current === storeProduct.id) return;
+    viewedProductId.current = storeProduct.id;
+    trackViewContent(storeProduct);
+  }, [consent, storeProduct]);
+
   const isWishlisted = useMemo(() => 
     wishlistItems.some((item: any) => (item.id || item._id) === storeProduct.id),
     [wishlistItems, storeProduct.id]
@@ -176,6 +195,7 @@ function ProductDetailContent({
     };
 
     dispatch(addToCart(comboProduct, 1));
+    trackAddToCart(comboProduct, 1);
     toast.success("Combo added to cart with your flavor selection!");
     // Only update the on-screen counter. Calling setQuantity() here would
     // dispatch a second addToCart (a plain combo with no flavour selection).
@@ -277,6 +297,7 @@ function ProductDetailContent({
           nextQuantity - quantity
         )
       );
+      trackAddToCart(storeProduct, nextQuantity - quantity);
 
       toast.success("Added to cart");
     }
@@ -314,9 +335,14 @@ function ProductDetailContent({
         1
       )
     );
+    trackAddToCart(storeProduct, 1);
 
     toast.success("Added to cart");
 
+    // Buy Now starts checkout: report the whole cart that checkout will use.
+    trackInitiateCheckout(
+      (store.getState() as { cart: { cartItems: Parameters<typeof trackInitiateCheckout>[0] } }).cart.cartItems
+    );
     router.push("/checkout");
   };
 
@@ -360,6 +386,7 @@ function ProductDetailContent({
           nextQuantity - current
         )
       );
+      trackAddToCart(toStoreProduct(recProduct, recTheme), nextQuantity - current);
 
       toast.success("Added to cart");
     }

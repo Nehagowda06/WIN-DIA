@@ -9,6 +9,7 @@ import { glutenFreeProducts, everydayProducts } from "@/src/frontend/data/produc
 import { addToCart } from "@/src/frontend/redux/slices/cartSlice";
 import { addToWishlist, removeFromWishlist } from "@/src/frontend/redux/slices/wishlistSlice";
 import { supabase } from "@/src/frontend/lib/supabase/client";
+import { trackAddToCart } from "@/src/frontend/lib/tracking/events";
 
 import { ProductCard } from "./ProductCard";
 import { ComboSelector } from "./ComboSelector";
@@ -26,7 +27,7 @@ type ProductRangeProps = {
 
 /**
  * ProductRange component displays a section of products.
- * Each product is a 6-pack bundle (6 × 40g = 240g) priced at ₹384.
+ * Each product is a 6-pack bundle (6 x 40g = 240g) priced at Rs 384.
  * Multi-bundle offers are calculated order-wide in the cart and checkout.
  *
  * Clicking a card takes you to /product/[id] page.
@@ -107,7 +108,9 @@ export function ProductRange({ heading, headingId, products, theme, flavorProduc
     const nextQuantity = Math.max(0, next);
     const current = quantities[product.id] ?? 0;
     if (nextQuantity > current) {
-      dispatch(addToCart(toStoreProduct(product, theme), nextQuantity - current));
+      const storeItem = toStoreProduct(product, theme);
+      dispatch(addToCart(storeItem, nextQuantity - current));
+      trackAddToCart(storeItem, nextQuantity - current);
       toast.success("Added to cart");
     }
     setQuantities((q) => ({ ...q, [product.id]: nextQuantity }));
@@ -138,6 +141,7 @@ export function ProductRange({ heading, headingId, products, theme, flavorProduc
     };
 
     dispatch(addToCart(comboData, 1));
+    trackAddToCart(comboData, 1);
     toast.success("Combo added to cart with your custom selection!");
     setComboModalOpen(false);
     setSelectedComboProduct(null);

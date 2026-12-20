@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useDispatch, useSelector } from "react-redux";
 import { FiShoppingCart, FiTrash2 } from "react-icons/fi";
 import { addToCart } from "@/src/frontend/redux/slices/cartSlice";
+import { trackAddToCart } from "@/src/frontend/lib/tracking/events";
 import { removeFromWishlist } from "@/src/frontend/redux/slices/wishlistSlice";
 import styles from "../storefront.module.css";
 
@@ -32,7 +33,7 @@ export default function WishlistPage() {
                   <h3>{item.name}</h3>
                   <p className={styles.price}>Rs. {item.price}</p>
                   <div className={styles.cardActions}>
-                    <button className={styles.brownBtn} onClick={() => dispatch(addToCart(item, 1))}>
+                    <button className={styles.brownBtn} onClick={() => { dispatch(addToCart(item, 1)); trackAddToCart(item, 1); }}>
                       <FiShoppingCart /> Add
                     </button>
                     <button className={styles.iconBtn} onClick={() => dispatch(removeFromWishlist(id))} aria-label="Remove">

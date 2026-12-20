@@ -8,6 +8,8 @@ import { AuthProvider, useAuth } from "@/src/frontend/hooks/useAuth";
 import { useCartSync } from "@/src/frontend/hooks/useCartSync";
 import { useWishlistSync } from "@/src/frontend/hooks/useWishlistSync";
 import { Toaster } from "react-hot-toast";
+import MetaPixel from "@/src/frontend/components/Tracking/MetaPixel";
+import ConsentBanner from "@/src/frontend/components/Tracking/ConsentBanner";
 
 // Helper: Merge guest cart into user cart (combine quantities for matching lines).
 // A "line" is identified by getCartItemKey: the product id, or the combo's
@@ -134,6 +136,8 @@ export default function Providers({ children }) {
     <Provider store={store}>
       <AuthProvider>
         <Persistence />
+        <MetaPixel />
+        <ConsentBanner />
         <Toaster position="top-center" toastOptions={{ duration: 2600 }} />
         {children}
       </AuthProvider>

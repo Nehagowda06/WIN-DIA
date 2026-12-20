@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
 import './Footer.css';
+import { CONSENT_OPEN_EVENT } from '@/src/frontend/lib/tracking/consent';
 
 import qrCodeImg from './qrCode.jpeg'
 
@@ -290,6 +291,13 @@ export default function Footer() {
         <span>
           © 2026 WIN-DIA Foods. All rights reserved. | Designed & Developed by GSSSTBIF Students
         </span>
+        <button
+  type="button"
+  onClick={() => window.dispatchEvent(new Event(CONSENT_OPEN_EVENT))}
+  style={{ background: 'none', border: 'none', color: 'inherit', textDecoration: 'underline', cursor: 'pointer', marginLeft: 12, font: 'inherit' }}
+>
+  Cookie preferences
+</button>
       </div>
     </footer>
   )
