@@ -3,14 +3,8 @@
 import { useState, useRef, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase/client';
+import { TAGLINES } from '@/src/frontend/lib/authConstants';
 import styles from './register.module.css';
-
-const TAGLINES = [
-  'Naturally Fibre-Rich',
-  'Rooted in Purity',
-  'Crafted for Wellness',
-  'Nourish, Naturally',
-];
 
 function RegisterForm() {
   const router = useRouter();
